@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Çocuk Video Listeleri</title>
+<style>
+  :root{
+    --bg:#f6f4ef; --card:#fff; --ink:#1f2328; --muted:#6b7280; --line:#e5e2da;
+    --accent:#e4572e; --accent-2:#2e86ab; --ok:#2f9e44;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+  header{display:flex;align-items:center;gap:10px;padding:12px 16px;background:var(--card);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  header h1{font-size:18px;margin:0 12px 0 0}
+  select,input,textarea,button{font:inherit}
+  select,input[type=text],input[type=password],textarea{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:#fff}
+  button{border:1px solid var(--line);background:#fff;border-radius:8px;padding:8px 12px;cursor:pointer}
+  button:hover{background:#f1efe9}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  button.primary:hover{filter:brightness(.95)}
+  button.icon{padding:6px 9px;line-height:1}
+  .wrap{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:16px;padding:16px;max-width:1400px;margin:0 auto}
+  @media (max-width:900px){.wrap{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+  .player-box{position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:10px;overflow:hidden}
+  .player-box iframe,#player{position:absolute;inset:0;width:100%;height:100%}
+  .empty-player{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#aaa;text-align:center;padding:20px}
+  .controls{display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap}
+  .now{font-weight:600;flex:1;min-width:200px}
+  .add textarea{width:100%;min-height:70px;resize:vertical}
+  .add .row{display:flex;gap:8px;margin-top:8px;align-items:center}
+  .hint{color:var(--muted);font-size:13px}
+  ul#items{list-style:none;margin:10px 0 0;padding:0;max-height:calc(100vh - 300px);overflow:auto}
+  @media (max-width:900px){ul#items{max-height:none}}
+  li.item{display:flex;align-items:center;gap:8px;padding:6px;border-radius:8px;border:1px solid transparent}
+  li.item:hover{background:#faf9f6}
+  li.item.playing{background:#fff3ee;border-color:#f6c7b6}
+  li.item.drag-over{border-top:2px solid var(--accent-2)}
+  li.item.error .title{color:#b42318;text-decoration:line-through}
+  .num{width:22px;text-align:right;color:var(--muted);font-size:13px}
+  .thumb{width:96px;height:54px;border-radius:6px;object-fit:cover;background:#ddd;cursor:pointer;flex-shrink:0}
+  .title{flex:1;font-size:14px;cursor:pointer;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  .actions{display:flex;gap:4px;flex-shrink:0}
+  .handle{cursor:grab;color:var(--muted);padding:0 2px;user-select:none}
+  label.toggle{display:flex;align-items:center;gap:6px;font-size:14px;cursor:pointer}
+  .list-head{display:flex;justify-content:space-between;align-items:center}
+  .toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#1f2328;color:#fff;padding:10px 16px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
+  .toast.show{opacity:1}
+  #login{position:fixed;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
+  #login .box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:24px;width:100%;max-width:340px;display:flex;flex-direction:column;gap:10px}
+  #login h2{margin:0 0 4px;font-size:20px}
+  #login input{width:100%}
+  #login .err{color:#b42318;font-size:13px;min-height:18px}
+  #login .link{background:none;border:none;color:var(--accent-2);padding:0;text-decoration:underline;align-self:flex-start}
+  .user-badge{font-size:14px;color:var(--muted)}
+  .sync{font-size:13px;color:var(--muted)}
+  .sync.ok{color:var(--ok)} .sync.err{color:#b42318}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+
+<div id="login" style="display:none">
+  <form class="box" id="loginForm" autocomplete="on">
+    <h2 id="loginTitle">🎬 Giriş</h2>
+    <input type="text" id="codeInput" placeholder="Kullanıcı kodu" autocomplete="username" autocapitalize="none" required>
+    <input type="password" id="passInput" placeholder="Şifre" autocomplete="current-password" required>
+    <div class="err" id="loginErr"></div>
+    <button class="primary" type="submit" id="loginSubmit">Giriş yap</button>
+    <button class="link" type="button" id="toggleMode">Hesabın yok mu? Yeni kullanıcı oluştur</button>
+  </form>
+</div>
+
+<header>
+  <h1>🎬 Video Listeleri</h1>
+  <select id="listSelect" title="Liste seç"></select>
+  <button id="newList">+ Yeni liste</button>
+  <button id="renameList">Yeniden adlandır</button>
+  <button id="deleteList">Listeyi sil</button>
+  <span style="flex:1"></span>
+  <span class="sync" id="syncStatus"></span>
+  <span class="user-badge" id="userBadge"></span>
+  <button id="logoutBtn" style="display:none">Çıkış</button>
+  <button id="exportBtn" title="Tüm listeleri dosyaya kaydet">Dışa aktar</button>
+  <button id="importBtn" title="Kaydedilmiş dosyayı yükle">İçe aktar</button>
+  <input type="file" id="importFile" accept=".json,application/json" hidden>
+</header>
+
+<div class="wrap">
+  <section class="card">
+    <div class="player-box">
+      <div id="player"></div>
+      <div class="empty-player" id="emptyPlayer">Listeye video ekle ve ▶ ile başlat</div>
+    </div>
+    <div class="controls">
+      <button id="prevBtn" class="icon" title="Önceki">⏮</button>
+      <button id="playAllBtn" class="primary">▶ Baştan oynat</button>
+      <button id="nextBtn" class="icon" title="Sonraki">⏭</button>
+      <label class="toggle"><input type="checkbox" id="loopChk"> Liste bitince başa dön</label>
+      <div class="now" id="nowPlaying"></div>
+    </div>
+  </section>
+
+  <aside class="card">
+    <div class="add">
+      <textarea id="linkInput" placeholder="YouTube linki yapıştır (birden fazla için her satıra bir link)"></textarea>
+      <div class="row">
+        <button class="primary" id="addBtn">Listeye ekle</button>
+        <span class="hint">Sırayı sürükle-bırak veya ▲▼ ile değiştir</span>
+      </div>
+    </div>
+    <div class="list-head" style="margin-top:12px">
+      <strong id="listTitle"></strong>
+      <span class="hint" id="listCount"></span>
+    </div>
+    <ul id="items"></ul>
+  </aside>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ---------- Ayarlar (Supabase) ---------- */
+const CONFIG = {
+  SUPABASE_URL: 'https://bjsxgnxqzoqctrwhdoeg.supabase.co',
+  SUPABASE_KEY: 'sb_publishable_ehiqRwfAuyWK6JVhq4ogzA_Re2l2pGl'   // public key, sayfada durması güvenli
+};
+const CLOUD = !!(CONFIG.SUPABASE_URL && CONFIG.SUPABASE_KEY && window.supabase);
+const sb = CLOUD ? window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_KEY, {auth:{persistSession:false}}) : null;
+const AUTH_KEY = 'kidsPlaylists.auth';
+
+/* ---------- Veri ---------- */
+const STORE_KEY = 'kidsPlaylists.v1';
+let state = load();
+let auth = null;                 // {code, pass}
+let syncTimer = null, syncing = false, dirty = false;
+let player = null, playerReady = false;
+let currentIndex = -1;           // aktif listedeki oynatılan video
+let playingListId = null;        // oynatılan listenin id'si
+const $ = s => document.querySelector(s);
+
+function uid(){ return Math.random().toString(36).slice(2,10) + Date.now().toString(36); }
+
+function load(){
+  try{
+    const s = JSON.parse(localStorage.getItem(STORE_KEY));
+    if (s && Array.isArray(s.lists) && s.lists.length) return s;
+  }catch(e){}
+  const id = uid();
+  return { lists:[{id, name:'Listem', items:[]}], activeId:id, loop:false };
+}
+function save(){
+  localStorage.setItem(STORE_KEY, JSON.stringify(state));
+  if (auth){ dirty = true; setSync('Kaydediliyor…'); clearTimeout(syncTimer); syncTimer = setTimeout(pushCloud, 700); }
+}
+function normalize(d){
+  if (!d || !Array.isArray(d.lists) || !d.lists.length){ const id = uid(); return {lists:[{id,name:'Listem',items:[]}], activeId:id, loop:false}; }
+  if (!d.lists.find(l => l.id === d.activeId)) d.activeId = d.lists[0].id;
+  return d;
+}
+
+/* ---------- Bulut senkron ---------- */
+function setSync(text, cls){ const s = $('#syncStatus'); s.textContent = text; s.className = 'sync ' + (cls||''); }
+function errMsg(e){
+  const m = (e && (e.message || e.details)) || '';
+  if (m.includes('invalid_login')) return 'Kullanıcı kodu veya şifre hatalı';
+  if (m.includes('code_taken')) return 'Bu kullanıcı kodu zaten var';
+  if (m.includes('invalid_code')) return 'Kullanıcı kodu en az 2 karakter olmalı';
+  return 'Bağlantı hatası, tekrar dene';
+}
+async function pushCloud(){
+  if (!auth || syncing) { if (auth) syncTimer = setTimeout(pushCloud, 500); return; }
+  syncing = true; dirty = false;
+  const { error } = await sb.rpc('kp_save', { p_code:auth.code, p_pass:auth.pass, p_data:state });
+  syncing = false;
+  if (error){ dirty = true; setSync('Kaydedilemedi ⚠', 'err'); clearTimeout(syncTimer); syncTimer = setTimeout(pushCloud, 5000); }
+  else if (!dirty) setSync('Kaydedildi ✓', 'ok');
+}
+async function pullCloud(){
+  if (!auth || dirty || syncing) return;
+  const { data, error } = await sb.rpc('kp_load', { p_code:auth.code, p_pass:auth.pass });
+  if (error) return;
+  state = normalize(data.data);
+  localStorage.setItem(STORE_KEY, JSON.stringify(state));
+  if (playingListId && !playingList()){ playingListId = null; currentIndex = -1; }
+  render(); setSync('Güncel ✓', 'ok');
+}
+
+let registerMode = false;
+function showLogin(msg){
+  $('#login').style.display = 'flex';
+  $('#loginErr').textContent = msg || '';
+  setTimeout(() => $('#codeInput').focus(), 50);
+}
+$('#toggleMode').onclick = () => {
+  registerMode = !registerMode;
+  $('#loginTitle').textContent = registerMode ? '🎬 Yeni kullanıcı' : '🎬 Giriş';
+  $('#loginSubmit').textContent = registerMode ? 'Oluştur ve giriş yap' : 'Giriş yap';
+  $('#toggleMode').textContent = registerMode ? 'Zaten hesabın var mı? Giriş yap' : 'Hesabın yok mu? Yeni kullanıcı oluştur';
+  $('#loginErr').textContent = '';
+};
+$('#loginForm').onsubmit = async e => {
+  e.preventDefault();
+  const code = $('#codeInput').value.trim().toLowerCase(), pass = $('#passInput').value;
+  $('#loginSubmit').disabled = true; $('#loginErr').textContent = '';
+  if (registerMode){
+    const { error } = await sb.rpc('kp_register', { p_code:code, p_pass:pass, p_data:state });
+    if (error){ $('#loginSubmit').disabled = false; $('#loginErr').textContent = errMsg(error); return; }
+  }
+  const ok = await doLogin(code, pass);
+  $('#loginSubmit').disabled = false;
+  if (!ok) return;
+  $('#passInput').value = '';
+};
+async function doLogin(code, pass){
+  const { data, error } = await sb.rpc('kp_load', { p_code:code, p_pass:pass });
+  if (error){ showLogin(errMsg(error)); return false; }
+  auth = { code, pass };
+  localStorage.setItem(AUTH_KEY, JSON.stringify(auth));
+  state = normalize(data.data);
+  localStorage.setItem(STORE_KEY, JSON.stringify(state));
+  playingListId = null; currentIndex = -1;
+  $('#login').style.display = 'none';
+  $('#userBadge').textContent = '👤 ' + code;
+  $('#logoutBtn').style.display = '';
+  setSync('Güncel ✓', 'ok');
+  render();
+  return true;
+}
+$('#logoutBtn').onclick = () => {
+  if (dirty && !confirm('Son değişiklikler henüz kaydedilmedi. Yine de çıkılsın mı?')) return;
+  auth = null; localStorage.removeItem(AUTH_KEY); localStorage.removeItem(STORE_KEY);
+  state = normalize(null); playingListId = null; currentIndex = -1;
+  if (player && player.stopVideo) player.stopVideo();
+  $('#userBadge').textContent = ''; $('#logoutBtn').style.display = 'none'; setSync('');
+  render(); showLogin();
+};
+// Sekmeye geri dönünce diğer cihazdaki değişiklikleri çek
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pullCloud(); });
+window.addEventListener('beforeunload', e => { if (dirty){ e.preventDefault(); e.returnValue = ''; } });
+function activeList(){ return state.lists.find(l => l.id === state.activeId) || state.lists[0]; }
+function playingList(){ return state.lists.find(l => l.id === playingListId); }
+
+/* ---------- YouTube link çözümleme ---------- */
+function extractId(raw){
+  const s = raw.trim();
+  if (!s) return null;
+  if (/^[\w-]{11}$/.test(s)) return s;
+  try{
+    const u = new URL(s.startsWith('http') ? s : 'https://' + s);
+    const host = u.hostname.replace(/^www\.|^m\./,'');
+    if (host === 'youtu.be') return valid(u.pathname.slice(1).split('/')[0]);
+    if (/youtube(-nocookie)?\.com$|youtubekids\.com$/.test(host)){
+      if (u.searchParams.get('v')) return valid(u.searchParams.get('v'));
+      const m = u.pathname.match(/\/(embed|shorts|live|v)\/([\w-]{11})/);
+      if (m) return m[2];
+    }
+  }catch(e){}
+  const m = s.match(/([\w-]{11})/);
+  return m ? m[1] : null;
+  function valid(x){ return /^[\w-]{11}$/.test(x) ? x : null; }
+}
+
+/* ---------- Başlık getirme ---------- */
+async function fetchTitle(id){
+  const watch = 'https://www.youtube.com/watch?v=' + id;
+  const urls = [
+    'https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent(watch),
+    'https://noembed.com/embed?url=' + encodeURIComponent(watch)
+  ];
+  for (const url of urls){
+    try{
+      const r = await fetch(url);
+      if (!r.ok) continue;
+      const j = await r.json();
+      if (j && j.title) return j.title;
+    }catch(e){}
+  }
+  return null;
+}
+
+/* ---------- Ekleme / silme / sıralama ---------- */
+async function addLinks(){
+  const lines = $('#linkInput').value.split(/[\n\s]+/).filter(Boolean);
+  if (!lines.length) return;
+  const list = activeList();
+  let added = 0, bad = 0;
+  const newItems = [];
+  for (const line of lines){
+    const id = extractId(line);
+    if (!id){ bad++; continue; }
+    const item = { uid:uid(), id, title:'Başlık alınıyor…' };
+    list.items.push(item); newItems.push(item); added++;
+  }
+  $('#linkInput').value = '';
+  save(); render();
+  toast(`${added} video eklendi` + (bad ? `, ${bad} link tanınmadı` : ''));
+  for (const item of newItems){
+    const t = await fetchTitle(item.id);
+    item.title = t || ('Video ' + item.id);
+    item.noTitle = !t;
+    save(); render();
+  }
+}
+
+function removeItem(uidv){
+  const list = activeList();
+  const idx = list.items.findIndex(i => i.uid === uidv);
+  if (idx < 0) return;
+  list.items.splice(idx,1);
+  if (playingListId === list.id){
+    if (idx < currentIndex) currentIndex--;
+    else if (idx === currentIndex){ currentIndex--; }
+  }
+  save(); render();
+}
+
+function moveItem(from, to){
+  const list = activeList();
+  if (to < 0 || to >= list.items.length || from === to) return;
+  const playingUid = (playingListId === list.id && list.items[currentIndex]) ? list.items[currentIndex].uid : null;
+  const [it] = list.items.splice(from,1);
+  list.items.splice(to,0,it);
+  if (playingUid) currentIndex = list.items.findIndex(i => i.uid === playingUid);
+  save(); render();
+}
+
+/* ---------- Liste yönetimi ---------- */
+function newList(){
+  const name = prompt('Yeni liste adı:', 'Yeni liste');
+  if (!name) return;
+  const id = uid();
+  state.lists.push({id, name:name.trim(), items:[]});
+  state.activeId = id; save(); render();
+}
+function renameList(){
+  const l = activeList();
+  const name = prompt('Liste adı:', l.name);
+  if (!name) return;
+  l.name = name.trim(); save(); render();
+}
+function deleteList(){
+  const l = activeList();
+  if (!confirm(`"${l.name}" listesi silinsin mi?`)) return;
+  state.lists = state.lists.filter(x => x.id !== l.id);
+  if (!state.lists.length){ const id = uid(); state.lists.push({id,name:'Listem',items:[]}); }
+  if (playingListId === l.id){ playingListId = null; currentIndex = -1; }
+  state.activeId = state.lists[0].id; save(); render();
+}
+
+/* ---------- Oynatıcı ---------- */
+const tag = document.createElement('script');
+tag.src = 'https://www.youtube.com/iframe_api';
+document.head.appendChild(tag);
+
+window.onYouTubeIframeAPIReady = function(){
+  player = new YT.Player('player', {
+    width:'100%', height:'100%',
+    playerVars:{ rel:0, modestbranding:1, playsinline:1, autoplay:1 },
+    events:{
+      onReady(){ playerReady = true; },
+      onStateChange(e){
+        if (e.data === YT.PlayerState.ENDED) next(true);
+        if (e.data === YT.PlayerState.PLAYING) fillTitleFromPlayer();
+      },
+      onError(){
+        const l = playingList(); const it = l && l.items[currentIndex];
+        if (it){ it.error = true; save(); render(); }
+        toast('Bu video gömülü oynatılamıyor, sonrakine geçiliyor');
+        setTimeout(() => next(true), 1200);
+      }
+    }
+  });
+};
+
+function fillTitleFromPlayer(){
+  const l = playingList(); const it = l && l.items[currentIndex];
+  if (!it || !player.getVideoData) return;
+  const t = player.getVideoData().title;
+  if (t && (it.noTitle || it.title.startsWith('Video ') || it.title === 'Başlık alınıyor…')){
+    it.title = t; it.noTitle = false; save(); render();
+  }
+}
+
+function playAt(index, listId){
+  const l = state.lists.find(x => x.id === (listId || state.activeId));
+  if (!l || !l.items[index]) return;
+  if (!playerReady){ toast('Oynatıcı yükleniyor, birazdan tekrar dene'); return; }
+  playingListId = l.id; currentIndex = index;
+  $('#emptyPlayer').style.display = 'none';
+  player.loadVideoById(l.items[index].id);
+  render();
+}
+
+function next(auto){
+  const l = playingList();
+  if (!l || !l.items.length) return;
+  let i = currentIndex + 1;
+  if (i >= l.items.length){
+    if (state.loop) i = 0;
+    else { if (auto) toast('Liste bitti'); return; }
+  }
+  playAt(i, l.id);
+}
+function prev(){
+  const l = playingList();
+  if (!l) return;
+  playAt(Math.max(0, currentIndex - 1), l.id);
+}
+
+/* ---------- Arayüz ---------- */
+function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+function render(){
+  const sel = $('#listSelect');
+  sel.innerHTML = state.lists.map(l => `<option value="${l.id}" ${l.id===state.activeId?'selected':''}>${esc(l.name)} (${l.items.length})</option>`).join('');
+  const list = activeList();
+  $('#listTitle').textContent = list.name;
+  $('#listCount').textContent = list.items.length + ' video';
+  $('#loopChk').checked = !!state.loop;
+
+  const ul = $('#items');
+  ul.innerHTML = list.items.map((it, i) => {
+    const playing = playingListId === list.id && i === currentIndex;
+    return `<li class="item ${playing?'playing':''} ${it.error?'error':''}" draggable="true" data-i="${i}">
+      <span class="handle" title="Sürükle">⋮⋮</span>
+      <span class="num">${playing ? '▶' : i+1}</span>
+      <img class="thumb" loading="lazy" src="https://i.ytimg.com/vi/${it.id}/mqdefault.jpg" data-play="${i}" alt="">
+      <span class="title" data-play="${i}" title="${esc(it.title)}">${esc(it.title)}</span>
+      <span class="actions">
+        <button class="icon" data-up="${i}" title="Yukarı">▲</button>
+        <button class="icon" data-down="${i}" title="Aşağı">▼</button>
+        <button class="icon" data-del="${it.uid}" title="Çıkar">✕</button>
+      </span>
+    </li>`;
+  }).join('') || '<li class="hint" style="padding:10px">Bu liste boş. Yukarıdan link ekle.</li>';
+
+  const pl = playingList(); const cur = pl && pl.items[currentIndex];
+  $('#nowPlaying').textContent = cur ? `${pl.name} · ${currentIndex+1}/${pl.items.length} · ${cur.title}` : '';
+}
+
+/* ---------- Olaylar ---------- */
+$('#addBtn').onclick = addLinks;
+$('#linkInput').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); addLinks(); } });
+$('#listSelect').onchange = e => { state.activeId = e.target.value; save(); render(); };
+$('#newList').onclick = newList;
+$('#renameList').onclick = renameList;
+$('#deleteList').onclick = deleteList;
+$('#playAllBtn').onclick = () => { if (activeList().items.length) playAt(0, state.activeId); else toast('Liste boş'); };
+$('#nextBtn').onclick = () => next(false);
+$('#prevBtn').onclick = prev;
+$('#loopChk').onchange = e => { state.loop = e.target.checked; save(); };
+
+$('#items').addEventListener('click', e => {
+  const t = e.target;
+  if (t.dataset.play !== undefined) playAt(+t.dataset.play, state.activeId);
+  else if (t.dataset.up !== undefined) moveItem(+t.dataset.up, +t.dataset.up - 1);
+  else if (t.dataset.down !== undefined) moveItem(+t.dataset.down, +t.dataset.down + 1);
+  else if (t.dataset.del !== undefined) removeItem(t.dataset.del);
+});
+
+/* Sürükle-bırak (masaüstü) */
+let dragFrom = null;
+$('#items').addEventListener('dragstart', e => {
+  const li = e.target.closest('li.item'); if (!li) return;
+  dragFrom = +li.dataset.i; e.dataTransfer.effectAllowed = 'move';
+});
+$('#items').addEventListener('dragover', e => {
+  const li = e.target.closest('li.item'); if (!li) return;
+  e.preventDefault();
+  document.querySelectorAll('.drag-over').forEach(x => x.classList.remove('drag-over'));
+  li.classList.add('drag-over');
+});
+$('#items').addEventListener('drop', e => {
+  const li = e.target.closest('li.item'); if (!li || dragFrom === null) return;
+  e.preventDefault();
+  moveItem(dragFrom, +li.dataset.i); dragFrom = null;
+});
+$('#items').addEventListener('dragend', () => {
+  dragFrom = null;
+  document.querySelectorAll('.drag-over').forEach(x => x.classList.remove('drag-over'));
+});
+
+/* Dışa / içe aktar */
+$('#exportBtn').onclick = () => {
+  const blob = new Blob([JSON.stringify(state, null, 2)], {type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'video-listeleri.json';
+  a.click(); URL.revokeObjectURL(a.href);
+};
+$('#importBtn').onclick = () => $('#importFile').click();
+$('#importFile').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try{
+    const data = JSON.parse(await f.text());
+    if (!Array.isArray(data.lists)) throw 0;
+    if (!confirm('Mevcut listeler, dosyadakilerle değiştirilsin mi?')) return;
+    state = data; if (!state.lists.find(l => l.id === state.activeId)) state.activeId = state.lists[0].id;
+    playingListId = null; currentIndex = -1;
+    save(); render(); toast('Listeler yüklendi');
+  }catch(err){ toast('Dosya okunamadı'); }
+  e.target.value = '';
+};
+
+let toastTimer;
+function toast(msg){
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2500);
+}
+
+/* ---------- Başlangıç ---------- */
+render();
+if (CLOUD){
+  let saved = null;
+  try{ saved = JSON.parse(localStorage.getItem(AUTH_KEY)); }catch(e){}
+  if (saved && saved.code) doLogin(saved.code, saved.pass);
+  else showLogin();
+} else {
+  setSync('Sadece bu cihaz (bulut ayarı yok)');
+}
+</script>
+</body>
+</html>
